@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="he" dir="rtl">
-<head><meta name="hours-release" content="containment-v2">
+<head><meta name="hours-release" content="containment-v2"><meta name="hours-safe-import" content="v1">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>שעות – דיווח שעות עבודה פשוט</title>
@@ -100,8 +100,15 @@ const money=n=>Math.round(n).toLocaleString('he-IL')+' ₪';
 let period='month';
 function pname(id){return (S.projects.find(p=>p.id==id)||{name:'?'}).name}
 function prate(id){return (S.projects.find(p=>p.id==id)||{rate:0}).rate||0}
-function opts(sel){const v=sel.value;sel.innerHTML=S.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');if(v)sel.value=v}
-function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(cls)node.className=cls;return node}
+function opts(sel){const v=sel.value;sel.replaceChildren(...S.projects.map(p=>{const o=el('option',p.name);o.value=String(p.id);return o}));if(v&&S.projects.some(p=>String(p.id)===v))sel.value=v}
+function table(target,head,rows,empty){
+ if(!rows.length){target.replaceChildren(el('div',empty,'empty'));return}
+ const t=el('table');const h=t.createTHead().insertRow();head.forEach(x=>h.append(el('th',x)));
+ const b=t.createTBody();for(const row of rows){const tr=b.insertRow();for(const [value,cls] of row){const td=el('td',undefined,cls);if(value instanceof Node)td.append(value);else td.textContent=String(value);tr.append(td)}}
+ target.replaceChildren(t);
+}
+function removeButton(key,id){const button=el('button','×','x');button.type='button';button.dataset[key]=String(id);return button}
 function range(){const n=new Date(),t=iso(n);
  if(period=='day')return[t,t];
  if(period=='week'){const d=new Date(n);d.setDate(d.getDate()-d.getDay());const e=new Date(d);e.setDate(e.getDate()+6);return[iso(d),iso(e)]}
@@ -109,12 +116,12 @@ function range(){const n=new Date(),t=iso(n);
 function render(){
  opts($('tProj'));opts($('mProj'));
  const [a,b]=range();const es=S.entries.filter(e=>e.date>=a&&e.date<=b).sort((x,y)=>y.date.localeCompare(x.date)||y.id-x.id);
- let H=0,E=0;const bp={};
+ let H=0,E=0;const bp=Object.create(null);
  es.forEach(e=>{H+=e.hours;const m=e.hours*prate(e.proj);E+=m;(bp[e.proj]=bp[e.proj]||{h:0,m:0});bp[e.proj].h+=e.hours;bp[e.proj].m+=m});
  $('sH').textContent=fmtH(H);$('sE').textContent=money(E);$('sN').textContent=es.length;
  $('sumTitle').textContent='סיכום: '+({day:'היום',week:'השבוע',month:'החודש'}[period]);
- $('byProj').innerHTML=Object.keys(bp).length?`<table><tr><th>פרויקט</th><th>שעות</th><th>סכום</th></tr>${Object.keys(bp).map(k=>`<tr><td>${esc(pname(k))}</td><td class=n>${fmtH(bp[k].h)}</td><td class=n>${money(bp[k].m)}</td></tr>`).join('')}</table>`:'<div class=empty>אין עדיין נתונים לתקופה</div>';
- $('log').innerHTML=es.length?`<table><tr><th>תאריך</th><th>פרויקט</th><th>שעות</th><th>הערה</th><th></th></tr>${es.map(e=>`<tr><td class=n>${e.date.split('-').reverse().join('.')}</td><td>${esc(pname(e.proj))}</td><td class=n>${fmtH(e.hours)}</td><td>${esc(e.note||'')}</td><td><button class=x data-d="${e.id}" title="מחיקה">×</button></td></tr>`).join('')}</table>`:'<div class=empty>אין רישומים</div>';
+ table($('byProj'),['פרויקט','שעות','סכום'],Object.keys(bp).map(k=>[[pname(k)],[fmtH(bp[k].h),'n'],[money(bp[k].m),'n']]),'אין עדיין נתונים לתקופה');
+ table($('log'),['תאריך','פרויקט','שעות','הערה',''],es.map(e=>{const b=removeButton('d',e.id);b.title='מחיקה';return [[e.date.split('-').reverse().join('.'),'n'],[pname(e.proj)],[fmtH(e.hours),'n'],[e.note||''],[b]]}),'אין רישומים');
  $('badge').style.display=S.pro?'none':'block';
  $('proBtn').textContent=S.pro?'✓ Pro':'מידע על Pro';
 }
@@ -127,12 +134,13 @@ function tick(){if(!S.timer){$('clock').textContent='00:00:00';return}const s=Ma
 function tbtn(){$('tBtn').textContent=S.timer?'עצור ושמור':'התחל';$('tBtn').className='btn '+(S.timer?'stop':'go')}
 $('tBtn').onclick=()=>{if(S.timer){const h=(Date.now()-S.timer.start)/36e5;add(iso(new Date(S.timer.start)),S.timer.proj,Math.max(0.01,Math.round(h*100)/100),S.timer.note);S.timer=null;$('tNote').value=''}else{S.timer={start:Date.now(),proj:$('tProj').value,note:$('tNote').value.trim()}}save();tbtn();tick()};
 setInterval(tick,1000);tbtn();tick();
+function csvCell(c){let value=String(c);if(typeof c==='string'&&(/^[\s\uFEFF]*[=+@\-]/u.test(value)||/^[\t\r\n]/.test(value)))value="'"+value;return '"'+value.replace(/"/g,'""')+'"'}
 $('csv').onclick=()=>{const [a,b]=range();const rows=[['תאריך','פרויקט','שעות','תעריף','סכום','הערה']].concat(S.entries.filter(e=>e.date>=a&&e.date<=b).map(e=>[e.date,pname(e.proj),e.hours,prate(e.proj),e.hours*prate(e.proj),e.note||'']));
- const t='\ufeff'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');dl(t,'hours-'+a+'.csv','text/csv')};
+ const t='\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\n');dl(t,'hours-'+a+'.csv','text/csv')};
 function dl(t,n,m){const x=document.createElement('a');x.href=URL.createObjectURL(new Blob([t],{type:m+';charset=utf-8'}));x.download=n;x.click()}
 $('prt').onclick=()=>window.print();
 $('projBtn').onclick=()=>{plist();dProj.showModal()};
-function plist(){$('pList').innerHTML=S.projects.map(p=>`<div class=row style="align-items:center;margin-bottom:6px"><span>${esc(p.name)} · ${p.rate||0} ₪/שעה</span>${S.projects.length>1?`<button class=x data-p="${p.id}" style="flex:0 0 30px">×</button>`:''}</div>`).join('');
+function plist(){const list=S.projects.map(p=>{const row=el('div',undefined,'row');row.style.alignItems='center';row.style.marginBottom='6px';row.append(el('span',p.name+' · '+(p.rate||0)+' ₪/שעה'));if(S.projects.length>1){const button=removeButton('p',p.id);button.style.flex='0 0 30px';row.append(button)}return row});$('pList').replaceChildren(...list);
  $('pLimit').textContent=S.pro?'':`בחינם עד ${CFG.free} פרויקטים (${S.projects.length}/${CFG.free})`}
 $('pList').onclick=e=>{const id=e.target.dataset.p;if(id&&confirm('למחוק את הפרויקט וכל הרישומים שלו?')){S.projects=S.projects.filter(p=>p.id!=id);S.entries=S.entries.filter(x=>x.proj!=id);save();plist();render()}};
 $('pAdd').onclick=()=>{const n=$('pName').value.trim();if(!n)return;if(!S.pro&&S.projects.length>=CFG.free){$('pLimit').textContent='הגעת למגבלה של הגרסה החינמית. שדרוג ל-Pro מבטל אותה.';return}
@@ -146,7 +154,18 @@ $('proBtn').onclick=()=>{
 };
 $('bk').onclick=()=>{if(!S.pro){$('keyMsg').textContent='גיבוי זמין ב-Pro';return}dl(JSON.stringify({projects:S.projects,entries:S.entries,timer:S.timer,seq:S.seq}),'hours-backup.json','application/json')};
 $('rs').onclick=()=>{if(!S.pro){$('keyMsg').textContent='שחזור זמין ב-Pro';return}$('rsFile').click()};
-$('rsFile').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{try{const d=JSON.parse(t);if(!d.projects||!d.entries)throw 0;Object.assign(S,{projects:d.projects,entries:d.entries,timer:d.timer??null,seq:Math.max(S.seq||1,Number(d.seq)||1,...d.projects.map(p=>Number(p.id)||0))});save();render();tbtn();tick()}catch{alert('קובץ לא תקין')}})};
+function parseBackup(text){
+ const d=JSON.parse(text);if(!d||!Array.isArray(d.projects)||!d.projects.length||!Array.isArray(d.entries))throw Error('backup_shape');
+ const ids=new Set();
+ const projects=d.projects.map(p=>{if(!p||!Number.isSafeInteger(p.id)||p.id<1||ids.has(p.id)||typeof p.name!=='string'||!Number.isFinite(p.rate))throw Error('backup_project');ids.add(p.id);return {id:p.id,name:p.name,rate:p.rate}});
+ const entries=d.entries.map(e=>{if(!e||!Number.isFinite(e.id)||typeof e.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(e.date)||!ids.has(e.proj)||!Number.isFinite(e.hours)||e.hours<=0||(e.note!==undefined&&typeof e.note!=='string'))throw Error('backup_entry');return {id:e.id,date:e.date,proj:e.proj,hours:e.hours,note:e.note??''}});
+ let timer=null;
+ if(d.timer!=null){const t=d.timer;const id=typeof t.proj==='string'&&/^\d+$/.test(t.proj)?Number(t.proj):t.proj;if(!Number.isFinite(t.start)||t.start<0||t.start>Date.now()||!ids.has(id)||typeof t.note!=='string')throw Error('backup_timer');timer={start:t.start,proj:id,note:t.note}}
+ const seq=projects.reduce((max,p)=>Math.max(max,p.id),Number.isSafeInteger(d.seq)&&d.seq>0?d.seq:1);
+ return {projects,entries,timer,seq};
+}
+$('rsFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(!S.pro||f.size>8*1024*1024)throw Error('backup_size');const next={...S,...parseBackup(await f.text())};localStorage.setItem('hrs',JSON.stringify(next));Object.assign(S,next);render();tbtn();tick()}catch{alert('קובץ לא תקין')}finally{e.target.value=''}};
+
 render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
